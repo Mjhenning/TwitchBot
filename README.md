@@ -262,6 +262,9 @@ The timer comes back paused on restart, so a new stream resumes exactly where th
 - Separate EventSub WebSocket connection for `stream.online` / `stream.offline`.
 - Toggles Twitch Shield Mode via the Helix API.
 - Broadcasts stream state via `stream-state.js` pub/sub (used by ad poller, timed commands, ARG, and the shield system itself).
+- Repeated notifications are ignored when `stream-state.js` already holds that online or offline state, so shield toggles and chat lines do not double fire.
+- Reconnect uses the `reconnect_url` while the old socket stays open until the new session is confirmed. Subscriptions migrate to the resumed session, so the daemon does not resubscribe on reconnect.
+- Keepalive, lifecycle, and subscription logs only print with `DEBUG=true`. Stream state, shield toggles, and errors always print.
 
 ### Overlay Hub (`modules/overlays/overlay_hub.js`)
 - One WebSocket server, started once in `bot.js` (`startOverlayHub()`) and stopped in `stopBot()` (`stopOverlayHub()`). Every OBS browser source connects to the same port and selects its channel with `?overlay=<name>` on the connect URL (a connection without one is refused and closed).
