@@ -2,43 +2,110 @@
 const WebSocket = require('ws');
 const axios = require('axios');
 const {Logger} = require('../../services');
-const {setOnline, setOffline} = require('./stream-state');
+const {setOnline, setOffline, getIsOnline} = require('./stream-state');
+
+const DefaultUrl = 'wss://eventsub.wss.twitch.tv/ws';
 
 let shieldWs = null;
+let supersededWs = null;
+let sessionId = null;
+let reconnectUrl = null;
+let reconnectTimer = null;
+let reconnectAttempts = 0;
+let stopped = false;
+
+function debugLog(config, message) {
+    if (config?.DEBUG || process.env.DEBUG === 'true') {
+        Logger.log(`[ShieldDaemon] ${message}`);
+    }
+}
+
+function scheduleReconnect(client, config) {
+    if (stopped || reconnectTimer) return;
+
+    const delay = Math.min(1000 * 2 ** reconnectAttempts, 60000);
+    reconnectAttempts++;
+    debugLog(config, `Reconnecting in ${Math.round(delay / 1000)}s (attempt ${reconnectAttempts})`);
+
+    reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        startShieldSystem(client, config);
+    }, delay);
+}
 
 function startShieldSystem(client, config) {
-    const ws = new WebSocket('wss://eventsub.wss.twitch.tv/ws');
+    stopped = false;
+    const usingReconnectUrl = Boolean(reconnectUrl);
+    const url = reconnectUrl || DefaultUrl;
+
+    const ws = new WebSocket(url);
     shieldWs = ws;
-    let sessionId = null;
 
     ws.on('open', async () => {
-        Logger.log('[ShieldDaemon] Connected');
-        await syncShieldState(config);
+        debugLog(config, 'Connected');
+        if (!usingReconnectUrl) await syncShieldState(config);
     });
 
     ws.on('message', async (data) => {
-        const msg = JSON.parse(data);
+        let msg;
+        try {
+            msg = JSON.parse(data);
+        } catch (err) {
+            Logger.error(`[ShieldDaemon] Invalid message: ${err.message}`);
+            return;
+        }
 
         switch (msg.metadata?.message_type) {
-            case 'session_welcome':
-                sessionId = msg.payload.session.id;
-                Logger.log('[ShieldDaemon] Session ready');
-                await subscribe(sessionId, config);
-                break;
+            case 'session_welcome': {
+                if (supersededWs) {
+                    debugLog(config, 'Closing superseded socket');
+                    supersededWs.close();
+                    supersededWs = null;
+                }
 
-            case 'notification':
+                // reconnect_url resumes the same session and carries subscriptions over
+                const resumed = usingReconnectUrl || msg.payload?.session?.id === sessionId;
+                sessionId = msg.payload?.session?.id || null;
+                reconnectUrl = null;
+                reconnectAttempts = 0;
+
+                if (reconnectTimer) {
+                    clearTimeout(reconnectTimer);
+                    reconnectTimer = null;
+                }
+
+                if (resumed) {
+                    debugLog(config, 'Session resumed');
+                } else {
+                    debugLog(config, 'Session ready');
+                    await subscribe(sessionId, config);
+                }
+                break;
+            }
+
+            case 'notification': {
                 const type = msg.payload?.subscription?.type;
 
                 if (type === 'stream.online') {
-                    Logger.log('[ShieldDaemon] Stream online detected');
+                    if (getIsOnline()) {
+                        debugLog(config, 'Online notification ignored, already online');
+                        break;
+                    }
+
                     setOnline();
+                    Logger.log('[ShieldDaemon] Stream online detected');
                     await disableShieldMode(config);
                     client.say(`#${config.CHANNEL_NAME}`, `🟢 Stream detected... lifting protection ✧`);
                 }
 
                 if (type === 'stream.offline') {
-                    Logger.log('[ShieldDaemon] Stream offline detected');
+                    if (!getIsOnline()) {
+                        debugLog(config, 'Offline notification ignored, already offline');
+                        break;
+                    }
+
                     setOffline();
+                    Logger.log('[ShieldDaemon] Stream offline detected');
                     await enableShieldMode(config);
                     const messages = [
                         `🛡️ Stream ended... protection protocols engaged ✧`,
@@ -49,31 +116,88 @@ function startShieldSystem(client, config) {
                     client.say(`#${config.CHANNEL_NAME}`, messages[Math.floor(Math.random() * messages.length)]);
                 }
                 break;
+            }
 
             case 'session_keepalive':
-                Logger.log('[ShieldDaemon] Keepalive');
+                debugLog(config, 'Keepalive');
                 break;
 
-            case 'session_reconnect':
-                Logger.log('[ShieldDaemon] Reconnecting...');
-                ws.removeAllListeners();
-                ws.close();
+            case 'session_reconnect': {
+                debugLog(config, 'Reconnecting...');
+                if (stopped || reconnectUrl) break;
+
+                reconnectUrl = msg.payload?.session?.reconnect_url || null;
+                if (reconnectTimer) {
+                    clearTimeout(reconnectTimer);
+                    reconnectTimer = null;
+                }
+
+                if (!reconnectUrl) {
+                    scheduleReconnect(client, config);
+                    break;
+                }
+
+                // keep the old socket alive until the new welcome confirms the session
+                supersededWs = ws;
                 startShieldSystem(client, config);
                 break;
+            }
         }
     });
 
-    ws.on('close', () => Logger.log('[ShieldDaemon] Closed'));
+    ws.on('close', () => {
+        if (ws === supersededWs) {
+            supersededWs = null;
+            debugLog(config, 'Superseded socket closed');
+            return;
+        }
+
+        if (ws !== shieldWs) return;
+
+        if (reconnectUrl) {
+            if (supersededWs && supersededWs.readyState === WebSocket.OPEN) {
+                debugLog(config, 'Reconnect URL attempt failed, restoring old socket');
+                shieldWs = supersededWs;
+                supersededWs = null;
+                reconnectUrl = null;
+                return;
+            }
+
+            debugLog(config, 'Reconnect URL attempt failed, fresh session next retry');
+            reconnectUrl = null;
+        }
+
+        debugLog(config, 'Closed');
+        if (!stopped) scheduleReconnect(client, config);
+    });
+
     ws.on('error', (err) => Logger.error(`[ShieldDaemon] Error: ${err}`));
 }
 
 function stopShieldSystem() {
+    stopped = true;
+    sessionId = null;
+    reconnectUrl = null;
+    reconnectAttempts = 0;
+
+    if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+    }
+
     if (shieldWs) {
         shieldWs.removeAllListeners();
         shieldWs.close();
         shieldWs = null;
     }
-    Logger.log('[ShieldDaemon] Stopped');
+
+    if (supersededWs) {
+        supersededWs.removeAllListeners();
+        supersededWs.close();
+        supersededWs = null;
+    }
+
+    debugLog(null, 'Stopped');
 }
 
 async function subscribe(sessionId, config) {
@@ -98,7 +222,7 @@ async function subscribe(sessionId, config) {
             transport: {method: 'websocket', session_id: sessionId}
         }, {headers});
 
-        Logger.log('[ShieldDaemon] Subscribed to stream.online & stream.offline');
+        debugLog(config, 'Subscribed to stream.online and stream.offline');
     } catch (err) {
         Logger.error(`[ShieldDaemon] Subscription error: ${err.response?.data || err}`);
     }
@@ -125,7 +249,6 @@ async function syncShieldState(config) {
             setOffline();
             await enableShieldMode(config);
         }
-
     } catch (err) {
         Logger.error(`[ShieldDaemon] Startup sync error: ${err.response?.data || err}`);
     }
