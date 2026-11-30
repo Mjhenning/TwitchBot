@@ -27,6 +27,8 @@ function loadFavourites() {
         favourites = new Set();
         ageRatings = new Map();
 
+        const allowedTags = new Set(['discord', 'twitch', 'shoutout']);
+
         for (const [name, val] of Object.entries(raw)) {
             const login = name.toLowerCase();
 
@@ -38,18 +40,25 @@ function loadFavourites() {
             }
 
             if (val && typeof val === 'object') {
-                const type = typeof val.type === 'number' ? val.type : 0;
                 const ageRating = typeof val.ageRating === 'string' && val.ageRating.trim()
                     ? val.ageRating.trim()
                     : null;
 
                 ageRatings.set(login, ageRating);
 
-                // discord only -> skip twitch shoutout
-                if (type === 1) continue;
-                // 0 or 2 -> allow twitch shoutout
-                favourites.add(login);
-                continue;
+                let tags = [];
+                if (Array.isArray(val.tags)) {
+                    tags = val.tags
+                        .map(t => String(t).trim().toLowerCase())
+                        .filter(t => allowedTags.has(t));
+                } else if (typeof val.type === 'number') {
+                    // legacy type 0 and 2 kept twitch shoutouts
+                    tags = val.type === 1 ? ['discord'] : ['twitch', 'discord'];
+                } else {
+                    tags = ['twitch', 'discord'];
+                }
+
+                if (tags.includes('twitch')) favourites.add(login);
             }
         }
     } catch (err) {
