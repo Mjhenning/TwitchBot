@@ -87,7 +87,7 @@ function scheduleCommand(entry, client, channel) {
                     if (entry.announcement) {
                         await sendAnnouncement(config, text);
                     } else {
-                        client.say(channel, text);
+                        await client.say(channel, text);
                     }
                 }
             } catch (err) {
