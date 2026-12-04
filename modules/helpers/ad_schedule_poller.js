@@ -31,8 +31,6 @@ const LOG_SECONDS_CHANGE_THRESHOLD = 30;
 //---------------------API CALL---------------------
 
 async function getAdSchedule(config) {
-    Logger.log('[AdPoller] -> GET /helix/channels/ads');
-
     const res = await axios.get(
         'https://api.twitch.tv/helix/channels/ads',
         {
@@ -44,8 +42,6 @@ async function getAdSchedule(config) {
         }
     );
 
-    Logger.log(`[AdPoller] <- raw response: ${JSON.stringify(res.data?.data?.[0] ?? null)}`);
-
     return res.data?.data?.[0] ?? null;
 }
 
@@ -53,7 +49,6 @@ async function getAdSchedule(config) {
 
 async function doPoll(client, config) {
     pollCount++;
-    Logger.log(`[AdPoller] -- Poll #${pollCount} starting (prev interval was ${currentPollMs / 1000}s) --`);
 
     try {
         const adData = await withTokenRetry(() => getAdSchedule(config));
@@ -61,23 +56,13 @@ async function doPoll(client, config) {
         // next_ad_at is Unix seconds, multiply by 1000 to get milliseconds
         const nextAdTime = adData?.next_ad_at ? Number(adData.next_ad_at) * 1000 : 0;
 
-        // preroll_free_time > 0 means the broadcaster has earned ad-free time and
-        // the scheduled ad cannot fire yet, regardless of what next_ad_at says.
-        const prerollFreeSeconds = adData?.preroll_free_time ?? 0;
-
-        Logger.log(JSON.stringify({
-            now: new Date().toISOString(),
-            next_ad_at: adData?.next_ad_at ?? null,
-            parsed: nextAdTime ? new Date(nextAdTime).toISOString() : null,
-            prerollFreeSeconds
-        }));
-
         //---------------------NO REAL AD SCHEDULED YET---------------------
         if (!nextAdTime || nextAdTime < MIN_VALID_TIMESTAMP_MS) {
-            Logger.log('[AdPoller] No scheduled ad (placeholder or missing timestamp), staying on slow tier');
+            if (currentPollMs !== 15_000 || lastLoggedSecondsUntil !== null) {
+                Logger.log('[AdPoller] No scheduled ad, staying on slow tier');
+            }
             currentPollMs = 15_000;
             lastLoggedSecondsUntil = null;
-            Logger.log(`[AdPoller] -- Poll #${pollCount} done. Next poll in ${currentPollMs / 1000}s --`);
             return;
         }
 
@@ -116,50 +101,41 @@ async function doPoll(client, config) {
         // once the ad time is reached, so each ad is warned at most once.
         const inWarnWindow = secondsUntil > 0 && secondsUntil <= WARN_SECONDS_BEFORE;
 
-        Logger.log(
-            `[AdPoller] Warning check: inWarnWindow=${inWarnWindow} ` +
-            `(threshold=${WARN_SECONDS_BEFORE}s), alreadyWarnedThisAd=${alreadyWarnedThisAd}, ` +
-            `warnedAdAt=${warnedAdAt ?? 'null'}`
-        );
-
-        if (
-            inWarnWindow &&
-            !alreadyWarnedThisAd
-        ) {
+        if (inWarnWindow && !alreadyWarnedThisAd) {
             warnedAdAt = nextAdTime;
-            Logger.log(`[AdPoller] >>> FIRING warning (${secondsUntil}s out)`);
 
-            await client.say(
-                `#${config.CHANNEL_NAME}`,
-                `⚠️ Bitrot interference nearing the Glosso-Sphere in ~${secondsUntil}s! Finish your messages and stay connected 📡`
-            );
-
-            Logger.log('[AdPoller] Warning sent');
+            try {
+                await client.say(
+                    `#${config.CHANNEL_NAME}`,
+                    `⚠️ Bitrot interference nearing the Glosso-Sphere in ~${secondsUntil}s! Finish your messages and stay connected 📡`
+                );
+                Logger.log(`[AdPoller] Warning sent (${secondsUntil}s out)`);
+            } catch (err) {
+                warnedAdAt = null;
+                throw err;
+            }
         }
 
         //---------------------RESET AFTER AD PASSES---------------------
         if (secondsUntil <= 0 && warnedAdAt !== null) {
-            Logger.log(`[AdPoller] Ad has passed, resetting warnedAdAt`);
+            Logger.log('[AdPoller] Ad has passed, resetting warnedAdAt');
             warnedAdAt = null;
             lastLoggedSecondsUntil = null;
         }
 
-        Logger.log(`[AdPoller] -- Poll #${pollCount} done. Next poll in ${currentPollMs / 1000}s --`);
-
     } catch (err) {
         Logger.error(`[AdPoller] Failed: ${err.response?.data || err.message || err}`);
-        Logger.log(`[AdPoller] -- Poll #${pollCount} done (errored). Next poll in ${currentPollMs / 1000}s --`);
     }
 }
 
 //---------------------ADAPTIVE SCHEDULER---------------------
 
 function scheduleNextPoll(client, config) {
-    Logger.log(`[AdPoller] Scheduling next poll in ${currentPollMs / 1000}s`);
+    if (config.DEBUG) Logger.log(`[AdPoller] Scheduling next poll in ${currentPollMs / 1000}s`);
 
     adaptiveInterval = setTimeout(async () => {
         if (!getIsOnline()) {
-            Logger.log('[AdPoller] Stream is offline at scheduled poll time, skipping and NOT rescheduling. Poller idle until next onOnline().');
+            if (config.DEBUG) Logger.log('[AdPoller] Stream is offline at scheduled poll time, skipping and NOT rescheduling. Poller idle until next onOnline().');
             return;
         }
 
