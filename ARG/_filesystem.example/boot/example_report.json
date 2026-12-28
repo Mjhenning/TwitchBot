@@ -1,0 +1,13 @@
+{
+  "filename": "example_report.rprt",
+  "readable": true,
+  "corrupted": false,
+  "content": [
+    "EXAMPLE REPORT",
+    "AUTHOR: EXAMPLE_PROCESS",
+    "TIMESTAMP: [EXAMPLE]",
+    "",
+    "This is placeholder text for a basic report entry.",
+    "Replace it with private lore in ARG/_filesystem/."
+  ]
+}

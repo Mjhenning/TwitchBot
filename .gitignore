@@ -4,10 +4,12 @@ node_modules/
 # Environment variables
 .env
 
-# Runtime data (bot state, viewer data, tokens — all recreated on first run)
+# Runtime data (bot state, viewer data, tokens, all recreated on first run)
 /data/
 /ARG/data/
+/ARG/_filesystem/
 /logs/
+/.opencode/
 
 # IDE
 .idea/

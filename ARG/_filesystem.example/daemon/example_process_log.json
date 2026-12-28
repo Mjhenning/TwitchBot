@@ -1,0 +1,13 @@
+{
+  "filename": "example_process.log",
+  "readable": true,
+  "corrupted": false,
+  "unlockedAtCoherence": 40,
+  "content": [
+    "EXAMPLE PROCESS LOG",
+    "PROCESS: example.exe",
+    "PID: 0000",
+    "",
+    "Placeholder lines demonstrate a coherence-gated log entry."
+  ]
+}

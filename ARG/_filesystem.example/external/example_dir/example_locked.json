@@ -1,0 +1,14 @@
+{
+  "filename": "example_locked.log",
+  "readable": true,
+  "corrupted": false,
+  "unlockedByEvent": "example_event",
+  "lockedMessage": [
+    "Example locked file message."
+  ],
+  "content": [
+    "EXAMPLE LOCKED FILE",
+    "",
+    "This placeholder entry is gated by an event label."
+  ]
+}

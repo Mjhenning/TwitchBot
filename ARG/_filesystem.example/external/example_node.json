@@ -1,0 +1,11 @@
+{
+  "filename": "example_node.log",
+  "readable": true,
+  "corrupted": false,
+  "content": [
+    "EXAMPLE NODE LOG",
+    "STATUS: EXAMPLE",
+    "",
+    "Placeholder text for an external node record."
+  ]
+}
