@@ -1,0 +1,4 @@
+{
+  "unlockedByEvent": "example_event",
+  "lockedMessage": "Example directory lock message."
+}

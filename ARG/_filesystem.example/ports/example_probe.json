@@ -1,0 +1,16 @@
+{
+  "filename": "example_probe.rec",
+  "readable": true,
+  "corrupted": false,
+  "content": [
+    "PORT PROBE EXAMPLE",
+    "STATUS: UNKNOWN",
+    "",
+    "Expected endpoint: EXAMPLE",
+    "Actual endpoint: EXAMPLE",
+    "",
+    "Probe attempt 1: no response.",
+    "Probe attempt 2: no response.",
+    "Probe attempt 3: no response."
+  ]
+}

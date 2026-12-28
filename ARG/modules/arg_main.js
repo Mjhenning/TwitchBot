@@ -164,6 +164,7 @@ function isDirAccessible(dirPath, coherence) {
     const meta = readJSON(path.join(dirPath, '_dir_meta.json'));
     if (!meta) return true;
     if (meta.lockedBelowCoherence && coherence < meta.lockedBelowCoherence) return false;
+    if (meta.unlockedByEvent && !isEventUnlocked(meta.unlockedByEvent)) return false;
     return true;
 }
 
