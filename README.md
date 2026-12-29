@@ -31,8 +31,8 @@ A feature-rich Twitch chat bot built in Node.js for the channel **F0XTA1L**. TA1
 - **Virtual Currency (Glossels)**: Viewers earn Glossels through `!system connect` daily check-ins and participating in ARG events, or instantly convert 1000 channel points into 50 Glossels via the Points to Glossels channel points redeem (Twitch enforces the per-user per-stream limit and approval-skip). Gamble Glossels by sending them into unknown network nodes (`!system handshake <amount>`), or transfer them to other viewers. Every gamble reveals a MOTHER SEQUENCE roll (0 to 999) before the verdict, and outcomes are weighted so nothing happening is common, doubling and tripling are rare, and draining the cache is super rare. Lost Glossels accumulate in the Network Cache, and a rare `drained` outcome lets a player retrieve everything. Leaderboard and rank tracking via `!system balance`, `!system rank`, `!system top`. Balances persist to `data/user_data.json`, which is shared with the separate Discord bot; this bot folds in external changes via a file watcher and writes atomically so the two never clobber each other.
 - **Overlay Hub**: A single WebSocket server (`overlay_hub.js`) on port 8420 that all OBS browser-source overlays share. Each source picks a named channel with `?overlay=<name>` on its connect URL; channels are isolated and a new overlay is added by registering another channel. Started with the bot and stopped on teardown.
 - **Top 10 Overlay**: Drives the hub's `top10` channel to an OBS browser-source leaderboard. Running `!system top` broadcasts the top 10 Glossels holders (with their Twitch chat colors) to the overlay. Triggers are debounced and ACK-locked so spamming the command can't restart the overlay animation mid-play.
-- **Profile Overlay & Watchtime**: Drives the hub's `profile` channel to an OBS Windows 7 aeroglass "user profile" popup showing a viewer's pfp, display name, Glossels balance, leaderboard rank, followage, badge set and accumulated watchtime. Triggered by `!watchtime`, `!system rank` and `!system ball`. Watchtime is tracked per viewer while they chat (`watchtime.js`) and persisted to `data/watchtime.json`. Followage comes from Twitch's followers API (`followage.js`). Badges are resolved to image URLs via Twitch's chat badges endpoints (`badges.js`). Name, pfp and Twitch chat color are fetched fresh from Helix on every trigger.
-- **Alternate Reality Game (ARG)**: An in-chat terminal simulation ("AETHER-OS") with a private virtual filesystem, coherence system, bit-rot decay, port probing, lore files, file and directory access gated by coherence level and discovered events, and a network gamble/transfer system for Glossels. Real lore files are gitignored; `ARG/_filesystem.example/` documents the JSON shape and the directory event gate without containing story content. Directory `_dir_meta.json` files support `lockedBelowCoherence` and `unlockedByEvent`, matching the same event label behavior as files. A new `/social/` directory holds the warm and play protocol entries, gated by ports `484` (`social_layer`) and `777` (`play_protocol`).
+- **Profile Overlay & Watchtime**: Drives the hub's `profile` channel to an OBS Windows 7 aeroglass "user profile" popup showing a viewer's pfp, display name, Glossels balance, leaderboard rank, followage, badge set and accumulated watchtime. Triggered by `!followage`, `!watchtime`, `!system balance` and `!system rank`. Watchtime is tracked per viewer while they chat (`watchtime.js`) and persisted to `data/watchtime.json`. Followage comes from Twitch's followers API (`followage.js`). Badges are resolved to image URLs via Twitch's chat badges endpoints (`badges.js`). Name, pfp and Twitch chat color are fetched fresh from Helix on every trigger.
+- **Alternate Reality Game (ARG)**: An in-chat terminal simulation ("AETHER-OS") with a private virtual filesystem, coherence system, bit-rot decay, port probing, lore files, file and directory access gated by coherence level and discovered events, and a network gamble/transfer system for Glossels. Real lore files are gitignored; `ARG/_filesystem.example/` documents the JSON shape and the directory event gate without containing story content. Directory `_dir_meta.json` files support `lockedBelowCoherence` and `unlockedByEvent`, matching the same event label behavior as files. A `/social/` directory holds the warm and play protocol entries; the directory is gated by port `484` (`social_layer`) and the play protocol entry adds port `777` (`play_protocol`).
 - **Moderation**: Automatic link filtering with domain allowlists. Links are deleted and the user warned unless they have a trusted badge or the link matches an allowed domain. Song-request and media-request domains are conditionally permitted.
 - **Glosso-thon**: A whole-event system driven from one state file, `data/glossothon.json`, shared by both overlays. A single master switch (`!thon`) arms or disarms everything: while it is off the overlays hide, the clock parks, and the bot ignores the other thon commands and gifted subs. The bot is authoritative, so a browser reload, OBS blip or bot restart never loses progress. Mods control it entirely from chat:
   - **Timer**: the hub's `timer` channel drives an OBS browser-source countdown (`html/thon-timer.html`). `!timer` runs or un-runs (pause/unpause) it, `!timer pin` toggles whether the overlay is on screen, and `!timer add|set` adjust the remaining time manually. It persists the countdown and gifted-sub count; on restart it comes back paused at the last saved remainder, so a new stream resumes exactly where the last one left off. Gifted subs extend it via EventSub `channel.subscription.gift` (default 6 min per sub, set by `giftMinutes` in `data/glossothon.json`) while the thon is armed.
@@ -140,11 +140,10 @@ The bot tears down all modules and disconnects when OBS goes offline, then auto-
 | `!accept` / `!decline` / `!cancel` | Answer a pending duel challenge / withdraw your own (silent when no duel is pending) |
 | `!bin @user` | Throw someone in the recycling bin; they resurface "after a time" |
 | `!bonk @user` | Bonk someone, static scatters |
-| `fih` / `fish` / `feesh` | Fish acknowledgment |
 | `!clip` | Creates a Twitch clip |
 | `!followage` / `!followage @user` | Shows how long you (or someone) have been following (also triggers the profile overlay popup) |
 | `!watchtime` | Shows your watchtime with a themed message and triggers the profile overlay popup |
-| `!so @user1 [@user2 ...]` | Shoutout one or more users (also sends official Twitch `/shoutout`) |
+| `!so @user1 [@user2 ...]` | Shoutout one or more users (mod only; also sends official Twitch `/shoutout`) |
 
 > Special responses apply to targets Silver (tinysilverfoxx) and Ace (acewype) across `!hug`, `!pat`/`!headpat`, `!poke`/`!boop` and `!nom`. Family wording (sister, brother, family confirmed) only appears when Fox or the other sibling triggers the command. Pools live in `data/family.json` and load via `modules/helpers/family_responses.js`.
 >
@@ -187,9 +186,8 @@ Limusic owns queue placement and order, so there is no local `data/ssr_queue.jso
 | `!system handshake <amount>` | Gamble Glossels by sending them into an unknown network node. A MOTHER SEQUENCE roll (0 to 999) precedes the verdict; doubling and tripling are rare, cache drain is super rare |
 | `!system handshake <amount> <user>` | Transfer Glossels directly to another viewer |
 | `!system cache` | Check the current Network Cache balance |
-| `!system balance` | Check your Glossels balance |
+| `!system balance` | Check your Glossels balance (also triggers the profile overlay popup) |
 | `!system rank` | See your leaderboard rank (also triggers the profile overlay popup) |
-| `!system ball` | Show your profile overlay popup (pfp, Glossels, rank, badges, watchtime) |
 | `!system top` | Top 5 Glossels leaderboard (also triggers the Top 10 OBS overlay) |
 | `!sysAdmin grant probe <port>` | Admin: unlock a port (broadcaster only) |
 | `!sysAdmin revoke probe <port>` | Admin: lock a port (broadcaster only) |
@@ -281,7 +279,7 @@ The timer comes back paused on restart, so a new stream resumes exactly where th
 - **`modules/functions/badges.js`**: Fetches Twitch's global (`/chat/badges/global`) and channel (`/chat/badges?broadcaster_id=`) chat badge definitions once (cached 24h) and resolves a viewer's `tags.badges` (from their own chat message; the full set Twitch has currently displayed) into a sorted list of badge image URLs for the overlay. Sorting respects a display priority (broadcaster, moderator, staff, vip, subscriber, etc.), and tmi underscore spellings (e.g. `hype_train`, `bits_leader`) are remapped to the API's hyphenated set ids. Note Twitch exposes no API for every badge a user has ever earned, so the overlay can only show the badges present in that user's chat tags.
 - **`modules/overlays/profile_overlay.js`**: Drives the hub's `profile` channel. `triggerProfileOverlay({userId, userName, tags})` gathers the viewer's pfp/name, Glossels balance, leaderboard rank, followage, watchtime and badges, then broadcasts `{"type":"show-profile", profile}` to the OBS browser source. Uses the hub's busy/ACK lock (same as the Top 10 overlay) so the popup isn't replayed over itself. Name, pfp and chat colour are fetched fresh from Helix on every trigger.
 - The browser source runs `html/user_profile.html` (`ws://<bot-ip>:8420/?overlay=profile`): a Windows 7 aeroglass card with the pfp in a glass frame (tinted to the viewer's Twitch chat colour), name, Glossels + rank + watchtime + followage, and a wrapped badge grid in the left column. It stays visible 8 seconds, then ACKs back `{"type":"done"}`.
-- Triggered by `!watchtime`, `!followage`, `!system rank` and `!system ball`.
+- Triggered by `!followage`, `!watchtime`, `!system balance` and `!system rank`.
 
 ### Glosso-thon System (`modules/overlays/timer_overlay.js` + `goals_overlay.js`)
 - Shared state lives in `data/glossothon.json`: `{active, pins: {timer, goals}, giftMinutes, remMs, subs, goals, updatedAt}`. `timer_overlay.js` owns all of it and is the single source of truth; `goals_overlay.js` is a read-only view that subscribes to its state changes. `giftMinutes` (minutes added per gifted sub, default 6) is editable here for a different event; `config.TIMER_GIFT_MINUTES` only seeds the value when the key is absent.
@@ -397,11 +395,13 @@ TwitchBot/
 │   │   ├── boot/                   # Boot logs, readme, status, bitrot
 │   │   ├── cache/                  # Data fragments
 │   │   ├── daemon/                 # Process logs
-│   │   ├── external/               # External character data
+│   │   ├── evolution/              # Evolution reports and system learning notes
+│   │   ├── external/               # External character and linked-world data
+│   │   ├── glossles/               # Glossel and handshake records
 │   │   ├── hidden/                 # Secret files (locked behind coherence)
-│   │   ├── social/                 # Warm and play protocol entries (gated by ports 484 / 777)
 │   │   ├── logs/                   # Historical chatroom logs + secret logs
-│   │   └── ports/                  # Port data files (lore unlocks)
+│   │   ├── ports/                  # Port data files (lore unlocks)
+│   │   └── social/                 # Warm and play protocol entries (directory gated by port 484; play entry by 777)
 │   ├── data/                       # ARG state: ports.json, found_ports.json, state.json
 │   └── modules/
 │       ├── arg_main.js             # Core ARG logic: terminal, filesystem, probes, coherence, network gamble/transfer

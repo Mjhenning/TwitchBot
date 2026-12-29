@@ -53,8 +53,8 @@ The default request length cap is 10 minutes.
 | `!system connect` | Claim your daily Glossel reward |
 | `!system ping` | Restore a little system coherence |
 | `!system cache` | View the Network Cache |
-| `!system balance` | Check your Glossel balance |
-| `!system rank` | Check your Glossel rank |
+| `!system balance` | Check your Glossel balance (also triggers the profile overlay popup) |
+| `!system rank` | Check your Glossel rank (also triggers the profile overlay popup) |
 | `!system top` | Show the top 5 Glossel holders |
 | `!system handshake <amount>` | Gamble Glossels on a network handshake |
 | `!system handshake <amount> <user>` | Send Glossels directly to another user, no gamble |
@@ -65,8 +65,8 @@ The default request length cap is 10 minutes.
 |---|---|
 | `!socials` | Show social links |
 | `!discord` | Discord link |
-| `!watchtime` | Show your watchtime with a themed message |
-| `!followage` | Show how long you have been following |
+| `!watchtime` | Show your watchtime with a themed message (also triggers the profile overlay popup) |
+| `!followage` | Show how long you have been following (also triggers the profile overlay popup) |
 | `!lurk` | Enter lurk mode. Your next message brings you back |
 | `!clip` | Create a clip |
 | `!backseat` | Backseat mode |
