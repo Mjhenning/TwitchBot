@@ -1,54 +1,43 @@
 # Chat Commands Reference
 
-All commands are case-insensitive. Cooldowns are per-user per-command (5 seconds, mods exempt). `!accept`, `!decline` and `!cancel` have no cooldown. Commands also fire inside Twitch replies, leading @mentions are ignored. `!sysAdmin` is broadcaster-only with an instant denial.
+All commands are case-insensitive and also work inside Twitch replies. Leading @mentions are ignored, so `@TA1LDA3M0N !hug @user` works.
+
+Cooldowns are per user and per command. The default is 5 seconds, with mods and the broadcaster exempt. `!sr` uses a 30 second cooldown, `!watchtime` uses 15 seconds, and `!system handshake` uses 30 seconds. `!accept`, `!decline` and `!cancel` have no cooldown.
+
+Some responses are not listed here. They are meant to be found in chat.
 
 ---
 
-## Interaction Commands
+# Viewer Commands
+
+## Interactions
 
 | Command | Description |
 |---|---|
-| `!hug @user` | Send a themed hug to another viewer (special responses for Silver and Ace, family wording only from Fox or each other) |
-| `!pat @user` / `!headpat @user` | Send a gentle pulse / headpat to another viewer (signal/perimeter theme) |
+| `!hug @user` | Send a themed hug to another viewer |
+| `!pat @user` / `!headpat @user` | Send a gentle pulse to another viewer |
 | `!poke @user` / `!boop @user` | Trigger a brief signal spike at another viewer |
-| `!nom @user` | Send a small packet to another viewer (data/coherence theme) |
-| `!armwrestle @user` | Challenge someone to an arm wrestle duel |
+| `!nom @user` | Send a small packet to another viewer |
+| `!armwrestle @user` | Challenge someone to an arm wrestle |
 | `!rps @user` | Challenge someone to rock paper scissors |
 | `!coinflip @user` | Challenge someone to a coin flip |
-| `!accept` / `!decline` / `!cancel` | Answer a pending duel challenge / withdraw your own (silent when no duel is pending, no cooldown) |
-| `!bin @user` | Throw someone in the recycling bin; they resurface "after a time" |
+| `!accept` | Accept a pending duel against you |
+| `!decline` | Decline a pending duel against you |
+| `!cancel` | Withdraw a duel you started |
+| `!bin @user` | Throw someone into the recycling bin. They return after a while |
 | `!bonk @user` | Bonk someone, static scatters |
 
-> Special responses apply to targets Silver (tinysilverfoxx) and Ace (acewype) across `!hug`, `!pat`/`!headpat`, `!poke`/`!boop` and `!nom`. Family wording (sister, brother, family confirmed) only appears when Fox or the other sibling triggers the command. Pools live in `data/family.json` and load via `modules/helpers/family_responses.js`.
->
-> Duels are requests: the named target answers with `!accept` (or `!decline`), and the challenger can `!cancel`. The winner is pure RNG, and `!rps`/`!coinflip` narration is always coherent (loser's throw loses, winner's call matches the flip). Requests expire silently after `DUEL_TTL_SECONDS` (default 60). `!bin` recovery fires after a hidden random delay (`BIN_RECOVERY_MIN_SECONDS` to `BIN_RECOVERY_MAX_SECONDS`, default 45–90s) and is never announced. State is in-memory only, so it resets on restart.
-
----
+Duels are requests. The named target answers with `!accept` or `!decline`, and the challenger can `!cancel`. Pending requests expire silently after a short time.
 
 ## Song Requests
 
 | Command | Description |
 |---|---|
-| `!sr <name or YouTube URL>` | Request a song (default cap 10 min). Limusic resolves the search, accepts direct YouTube URLs, and matches Spotify track links to YouTube. Duplicates are rejected. |
+| `!sr <name or YouTube URL>` | Request a song. Limusic resolves searches, accepts YouTube URLs directly, and matches Spotify track links to YouTube. Duplicates are rejected |
 | `!song` / `!currentsong` | Show the currently playing song |
-| `!queue` / `!q` | Show the queue (current + up to 5 upcoming) |
-| `!skip` | Skip current song (mod only) |
-| `!opensr` / `!startsr` | Open song requests and resume playback if paused (mod only) |
-| `!closesr` / `!stopsr` | Close song requests, pause playback if running, and clear Limusic's queued rows (mod only) |
-| `!clearQ` | Clear Limusic's queued rows (mod only), current song keeps playing |
+| `!queue` / `!q` | Show the current song and up to 5 upcoming songs |
 
-> Limusic owns queue order, so there is no local queue file or periodic HTTP queue poll. Requester names in `!queue` come from Limusic, and song swaps come from its read-only WebSocket stream. Playback control uses socket state when connected and falls back to `/api/v1/status` otherwise, so `!startsr` only calls play when paused and `!stopsr` only calls pause when running. `!sr` keeps its 30 second viewer cooldown, mods are exempt.
-
----
-
-## Media Requests
-
-| Command | Description |
-|---|---|
-| `!openmr` / `!startmr` | Open media request redemptions (mod only) |
-| `!closemr` / `!stopmr` | Close media request redemptions (mod only) |
-
----
+The default request length cap is 10 minutes.
 
 ## ARG / System Terminal
 
@@ -57,58 +46,133 @@ All commands are case-insensitive. Cooldowns are per-user per-command (5 seconds
 | `!system` | Initialise the ARG terminal |
 | `!system help` | Show available subcommands |
 | `!system ls` | List directory contents |
-| `!system cwd` | Show current working directory |
+| `!system cwd` | Show the current directory |
 | `!system dir <path>` | Navigate the virtual filesystem |
 | `!system read <path>` | Read a file |
-| `!system probe` | Probe a network node |
-| `!system connect` | Daily check-in for Glossels |
-| `!system ping <target>` | Ping a node |
+| `!system probe <port>` | Probe a network port |
+| `!system connect` | Claim your daily Glossel reward |
+| `!system ping` | Restore a little system coherence |
 | `!system cache` | View the Network Cache |
 | `!system balance` | Check your Glossel balance |
-| `!system rank` | Check your rank |
-| `!system top` | Show the top 10 Glossels holders |
-| `!system handshake <amount>` | Gamble Glossels on a MOTHER SEQUENCE roll |
-| `!sysAdmin grant probe <port>` | Admin: grant probe access |
-| `!sysAdmin revoke probe <port>` | Admin: revoke probe access |
-| `!sysAdmin bump coherence <amount>` | Admin: increase coherence |
-| `!sysAdmin reduce coherence <amount>` | Admin: decrease coherence |
-| `!sysAdmin grant glossels <amount> <user>` | Admin: grant Glossels |
-| `!sysAdmin revoke glossels <amount> <user>` | Admin: revoke Glossels |
-| `!sysAdmin grant cache <amount>` | Admin: grant cache |
-| `!sysAdmin revoke cache <amount>` | Admin: revoke cache |
+| `!system rank` | Check your Glossel rank |
+| `!system top` | Show the top 5 Glossel holders |
+| `!system handshake <amount>` | Gamble Glossels on a network handshake |
+| `!system handshake <amount> <user>` | Send Glossels directly to another user, no gamble |
 
----
-
-## Social & Fun
+## Social and Community
 
 | Command | Description |
 |---|---|
-| `!so @user1 [@user2 ...]` | Shoutout one or more users (mod only, also sends official Twitch `/shoutout`) |
 | `!socials` | Show social links |
 | `!discord` | Discord link |
 | `!watchtime` | Show your watchtime with a themed message |
-| `!followage` | Show how long you've been following |
-| `!lurk` | Enter lurk mode (any message auto-unlurks) |
-| `!unlurk` | Not a command; users auto-unlurk on their next message |
+| `!followage` | Show how long you have been following |
+| `!lurk` | Enter lurk mode. Your next message brings you back |
 | `!clip` | Create a clip |
 | `!backseat` | Backseat mode |
 | `!tail` / `!tails` | Tail responses |
 | `!dev` | Developer info |
-| `!goals` | Show Glosso-thon goals (mod can `!goals pin` to pin overlay) |
+| `!goals` | Show the Glosso-thon goals |
 | `!raid` | Raid info |
-| `!thon` | Toggle thon system |
-| `!timer` | Toggle timer (mod only) |
-| `!timer add [minutes]` | Add minutes to the timer (mod only) |
-| `!timer set [minutes]` | Set timer to a specific duration in minutes (mod only) |
-| `!timer pin` | Pin/unpin the timer overlay (mod only) |
 
 ---
 
-## Test Commands (mod only)
+# Moderator Commands
+
+Moderators and the broadcaster can use everything in the viewer sections plus the commands below.
+
+## Song Requests
 
 | Command | Description |
 |---|---|
-| `!testfollow` | Test follow event |
-| `!testgift` | Test gifted sub |
-| `!testraid` | Test raid event |
-| `!testads` | Test ad break |
+| `!skip` | Skip the current song |
+| `!opensr` / `!startsr` | Open song requests and resume playback if paused |
+| `!closesr` / `!stopsr` | Close song requests, pause playback if running, and clear Limusic's queued rows |
+| `!clearq` | Clear Limusic's queued rows, the current song keeps playing |
+
+## Media Requests
+
+| Command | Description |
+|---|---|
+| `!openmr` / `!startmr` | Open media request redemptions |
+| `!closemr` / `!stopmr` | Close media request redemptions |
+
+## Community and Overlays
+
+| Command | Description |
+|---|---|
+| `!so @user1 [@user2 ...]` | Shoutout one or more users. Also sends the official Twitch `/shoutout` |
+| `!thon` | Toggle the Glosso-thon system |
+| `!timer` | Toggle the timer run state while Glosso-thon is active |
+| `!timer pause` / `!timer resume` | Pause or resume the timer |
+| `!timer add [minutes]` | Add minutes to the timer |
+| `!timer set [minutes]` | Set the timer to a specific duration |
+| `!timer pin` | Pin or unpin the timer overlay |
+| `!goals pin` | Pin or unpin the goals overlay |
+
+`!thon` is the master switch for the timer and goals overlays. While it is off, `!timer` and `!goals` do nothing.
+
+## Test Commands
+
+| Command | Description |
+|---|---|
+| `!testfollow` | Simulate a follow event |
+| `!testgift [count]` | Simulate one or more gifted subs |
+| `!testraid [name] [viewers]` | Simulate a raid |
+| `!testads [duration] [auto\|manual] [name]` | Simulate an ad break |
+
+---
+
+# Broadcaster Commands
+
+Broadcaster only. These control the ARG terminal and do not work for regular mods.
+
+| Command | Description |
+|---|---|
+| `!sysAdmin grant probe <port>` | Grant probe access |
+| `!sysAdmin revoke probe <port>` | Revoke probe access |
+| `!sysAdmin bump coherence <amount>` | Increase coherence |
+| `!sysAdmin reduce coherence <amount>` | Decrease coherence |
+| `!sysAdmin grant glossels <amount> <user>` | Grant Glossels to one user, or use `SYSTEM` to grant to everyone |
+| `!sysAdmin revoke glossels <amount> <user>` | Revoke Glossels from one user, or use `SYSTEM` to affect everyone |
+| `!sysAdmin grant cache <amount>` | Add Glossels to the Network Cache |
+| `!sysAdmin revoke cache <amount>` | Remove Glossels from the Network Cache |
+
+---
+
+# Chance Systems
+
+## Duels
+
+`!armwrestle`, `!rps` and `!coinflip` all resolve as an even duel between the two participants. Once the target accepts, the winner is a 50/50 roll. There is no hidden choice to make, and no stat or balance affects the result.
+
+The narration always stays coherent with the roll. In `!rps`, the winner's throw beats the loser's throw. In `!coinflip`, the coin lands on the side the winner called.
+
+## Network Handshake
+
+`!system handshake <amount>` sends Glossels into an unknown node. The visible MOTHER SEQUENCE roll maps directly to one weighted outcome.
+
+| Outcome | Chance | Effect |
+|---|---|---|
+| Unstable | 50% | No change, the amount is returned |
+| Rejected | 16.5% | Lose the full amount, it is added to the Network Cache |
+| Captured | 16.5% | Lose half the amount, the lost half is added to the Network Cache |
+| Accepted | 11.8% | The node returns double, net gain of the amount |
+| Amplified | 5% | The node returns triple, net gain of twice the amount |
+| Drained | 0.2% | Recover the handshake amount plus the entire Network Cache |
+
+`!system handshake <amount> <user>` is a direct transfer, not a gamble.
+
+## Daily Connection Reward
+
+`!system connect` can be claimed once per day. The reward is weighted, so small rewards are common and the largest reward is rare.
+
+| Reward | Chance |
+|---|---|
+| 8 Glossels | 45.0% |
+| 16 Glossels | 27.0% |
+| 32 Glossels | 18.0% |
+| 64 Glossels | 9.0% |
+| 128 Glossels | 0.9% |
+
+Chances are rounded. Rejected and Captured handshakes feed the Network Cache, which can later be recovered by the Drained outcome.
