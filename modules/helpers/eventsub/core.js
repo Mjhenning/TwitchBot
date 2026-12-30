@@ -15,7 +15,7 @@ let reconnectAttempts = 0;
 let supersededWs = null;     // old socket kept alive until the new one is confirmed
 
 // Registry of subscriptions to create once session is ready.
-// Each entry: { type, version, condition(config), handler(event, client, config) }
+// Each entry: { type, version, condition(config), handler(event, client, config), tokenKey }
 const subscriptionRegistry = [];
 
 // Register a new EventSub subscription type.
@@ -23,8 +23,15 @@ const subscriptionRegistry = [];
 // @param version Subscription version, e.g. '2'
 // @param condition (config) => { ...condition object }
 // @param handler   (event, client, config) => void, called on notification
-function registerSubscription(type, version, condition, handler) {
-    subscriptionRegistry.push({type, version, condition, handler});
+// @param options   optional settings, tokenKey selects config token for subscription auth
+function registerSubscription(type, version, condition, handler, options = {}) {
+    subscriptionRegistry.push({
+        type,
+        version,
+        condition,
+        handler,
+        tokenKey: options.tokenKey || 'BROADCASTER_ACCESS_TOKEN'
+    });
 }
 
 // Reconnect after an unexpected close, with exponential backoff capped at 60s.
@@ -137,7 +144,7 @@ async function subscribeAll(client, config) {
                 {
                     headers: {
                         'Client-ID': config.CLIENT_ID,
-                        'Authorization': `Bearer ${config.BROADCASTER_ACCESS_TOKEN}`,
+                        'Authorization': `Bearer ${config[sub.tokenKey]}`,
                         'Content-Type': 'application/json'
                     }
                 }

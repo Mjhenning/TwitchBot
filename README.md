@@ -26,7 +26,7 @@ A feature-rich Twitch chat bot built in Node.js for the channel **F0XTA1L**. TA1
 - **Song Requests (SSR)**: Viewers request songs via `!sr`. Limusic's Control API resolves YouTube searches, YouTube links and Spotify track links, then owns queue order and playback through its Play-next block. There is no local shadow queue and no periodic queue polling. A single Control API WebSocket listener handles song-swap announcements. Queue open/close, playback control, and clearing are controlled by mods.
 - **Media Requests (MR)**: Channel-point redemption triggers video download via `yt-dlp`, OBS source display, and VLC playback. Moderators approve or reject before playback. Videos must be within the redeemable length cap (default 1 min, configurable via `MR_MAX_DURATION_SECONDS`). Includes expiry sweep, atomic pending store, and startup reconciliation.
 - **Shield System**: Automatically enables Twitch Shield Mode when the stream goes offline and disables it when live, via EventSub `stream.online` / `stream.offline`.
-- **EventSub Integration**: Handles follow events (custom welcome), raids (auto-shoutout with official Twitch `/shoutout` API), gifted subs (extend the Glosso-thon timer and announce reached goals), and ad break notifications with countdown warnings.
+- **EventSub Integration**: Handles follow events (custom welcome), raids (auto-shoutout with official Twitch `/shoutout` API), native moderator or broadcaster `/shoutout` commands (adds the bot's custom message without sending a second official shoutout), gifted subs (extend the Glosso-thon timer and announce reached goals), and ad break notifications with countdown warnings. Bot-originated official shoutouts are skipped on the event side so raids and single-user `!so` never double-post, and duplicate native notifications are guarded for 10 minutes.
 - **Ad Schedule Poller**: Adaptive polling of the Twitch ad schedule API. Warns chat ~45 seconds before a scheduled ad. Pauses when stream is offline, resumes on online.
 - **Virtual Currency (Glossels)**: Viewers earn Glossels through `!system connect` daily check-ins and participating in ARG events, or instantly convert 1000 channel points into 50 Glossels via the Points to Glossels channel points redeem (Twitch enforces the per-user per-stream limit and approval-skip). Gamble Glossels by sending them into unknown network nodes (`!system handshake <amount>`), or transfer them to other viewers. Every gamble reveals a MOTHER SEQUENCE roll (0 to 999) before the verdict, and outcomes are weighted so nothing happening is common, doubling and tripling are rare, and draining the cache is super rare. Lost Glossels accumulate in the Network Cache, and a rare `drained` outcome lets a player retrieve everything. Leaderboard and rank tracking via `!system balance`, `!system rank`, `!system top`. Balances persist to `data/user_data.json`, which is shared with the separate Discord bot; this bot folds in external changes via a file watcher and writes atomically so the two never clobber each other.
 - **Overlay Hub**: A single WebSocket server (`overlay_hub.js`) on port 8420 that all OBS browser-source overlays share. Each source picks a named channel with `?overlay=<name>` on its connect URL; channels are isolated and a new overlay is added by registering another channel. Started with the bot and stopped on teardown.
@@ -90,7 +90,7 @@ A feature-rich Twitch chat bot built in Node.js for the channel **F0XTA1L**. TA1
    
    These are automatically refreshed at runtime. Use the [Twitch Token Generator](https://twitchapps.com/tmi/) or the Twitch Developer Console to obtain initial tokens.
    
-   The broadcaster token must include the scopes used by the main EventSub hub, notably `channel:read:subscriptions` (gifted sub events for the Glosso-thon timer) and the scopes for ads, raids, and channel points. Scopes are fixed when the refresh token is granted; token refresh preserves them.
+   The broadcaster token must include the scopes used by the main EventSub hub, notably `channel:read:subscriptions` (gifted sub events for the Glosso-thon timer) and the scopes for ads, raids, and channel points. The bot token needs `moderator:manage:shoutouts`, which covers both sending official Twitch shoutouts and subscribing to `channel.shoutout.create`. Scopes are fixed when the refresh token is granted; token refresh preserves them.
 
 5. **Ensure OBS Studio** is running with WebSocket server enabled before starting the bot.
 
@@ -108,7 +108,7 @@ The bot will:
 3. Read the Limusic Control API URL and bearer token from `.env`. No playback login call is needed.
 4. Connect to Twitch chat via `tmi.js`.
 5. Start the Shield System (EventSub for stream online/offline).
-6. Start the main EventSub hub (follows, raids, gifted subs, ad breaks, media request redemptions).
+6. Start the main EventSub hub (follows, raids, native shoutouts, gifted subs, ad breaks, media request redemptions).
 7. Reconcile any pending media redemptions from a previous crash/restart.
 8. Apply each registered reward's declared startup state (rewards with `startClosed: true`, e.g. media requests, start paused and must be opened with `!openmr`).
 9. Restore persisted stream gates (`data/stream_gates.json`): song-request open/closed, media-request open/closed, ARG terminal activation with its Aether-OS session key holder, plus the ARG session (cwd, connected users, full coherence), already-greeted favourites, and active lurkers. So a mid-stream OBS reconnect or bot crash keeps the features and session state the stream already had, including in-flight lurk times. A title containing the `Aetherkey` marker left over from the previous session is used to validate that the gates belong to the current stream; otherwise the persisted gates are discarded. Gates persist across restarts and are only cleared once the Twitch stream actually goes offline.
@@ -143,7 +143,7 @@ The bot tears down all modules and disconnects when OBS goes offline, then auto-
 | `!clip` | Creates a Twitch clip |
 | `!followage` / `!followage @user` | Shows how long you (or someone) have been following (also triggers the profile overlay popup) |
 | `!watchtime` | Shows your watchtime with a themed message and triggers the profile overlay popup |
-| `!so @user1 [@user2 ...]` | Shoutout one or more users (mod only; also sends official Twitch `/shoutout`) |
+| `!so @user1 [@user2 ...]` | Shoutout one or more users (mod only; a single user also sends official Twitch `/shoutout`) |
 
 > Special responses apply to targets Silver (tinysilverfoxx) and Ace (acewype) across `!hug`, `!pat`/`!headpat`, `!poke`/`!boop` and `!nom`. Family wording (sister, brother, family confirmed) only appears when Fox or the other sibling triggers the command. Pools live in `data/family.json` and load via `modules/helpers/family_responses.js`.
 >
@@ -254,7 +254,7 @@ The timer comes back paused on restart, so a new stream resumes exactly where th
 
 ### EventSub (`modules/helpers/eventsub/`)
 - **`core.js`**: WebSocket hub. Manages the EventSub session, subscription registry, and reconnection.
-- **`handlers.js`**: Registers the EventSub handlers: `channel.follow`, `channel.raid`, `channel.subscription.gift` (extends the Glosso-thon timer and announces any goals it reaches), `channel.ad_break.begin`, plus the generic channel point redemption `add`/`update` pair. Importing this file is sufficient to register all subscriptions. `channel.subscription.gift` requires the broadcaster token to carry the `channel:read:subscriptions` scope.
+- **`handlers.js`**: Registers the EventSub handlers: `channel.follow`, `channel.raid`, `channel.shoutout.create`, `channel.subscription.gift` (extends the Glosso-thon timer and announces any goals it reaches), `channel.ad_break.begin`, plus the generic channel point redemption `add`/`update` pair. Importing this file is sufficient to register all subscriptions. `channel.subscription.gift` requires the broadcaster token to carry the `channel:read:subscriptions` scope. `channel.shoutout.create` uses the bot token because its token user must match the subscription's `moderator_user_id`; the handler skips events from the bot's own official shoutouts, posts the custom message for native `/shoutout` commands, and ignores duplicate deliveries for 10 minutes.
 
 ### Shield System (`modules/helpers/shield_system.js`)
 - Separate EventSub WebSocket connection for `stream.online` / `stream.offline`.
@@ -347,7 +347,7 @@ TwitchBot/
 │   │   │   ├── glossels.js          # Glossels virtual currency system
 │   │   │   └── glosselsRedeemHandler.js # Points to Glossels instant reward (registers with dispatcher)
 │   │   ├── lurk_tracker.js         # Lurk/unlurk tracking
-│   │   ├── shoutout.js             # Single + mass shoutout + official Twitch /shoutout
+│   │   ├── shoutout.js             # Shoutouts, native /shoutout handler, official Twitch API send
 │   │   ├── testing_events.js       # Simulated follow/raid/ad events for testing
 │   │   ├── watchtime.js            # Per-viewer watchtime tracking (persisted)
 │   │   ├── badges.js               # Resolves a viewer's badges to image URLs
@@ -459,7 +459,7 @@ Secrets and environment-specific values are stored in `.env` (gitignored). See `
 ## Architecture Notes
 
 - **OBS-gated startup**: The bot connects to OBS first and only starts all other modules once OBS is online. If OBS disconnects, everything tears down and the bot waits for OBS to reconnect (polls every 20s). `stopBot()` stores its teardown promise and disconnects the tmi client first, and `startBot()` awaits any pending shutdown before starting, so a fast reconnect can't leave two live chat clients (which would double every message).
-- **Dual EventSub connections**: The Shield System uses its own dedicated WebSocket for `stream.online`/`stream.offline`. The main EventSub hub (`core.js`) handles follow, raid, gift sub, ad, and media request events. Both auto-reconnect.
+- **Dual EventSub connections**: The Shield System uses its own dedicated WebSocket for `stream.online`/`stream.offline`. The main EventSub hub (`core.js`) handles follow, raid, native shoutout, gift sub, ad, and media request events. Both auto-reconnect.
 - **Stream-state pub/sub**: A simple observer pattern (`onOnline`/`onOffline` in `stream-state.js`) decouples stream lifecycle from individual modules. The ad poller, timed commands, ARG, and shield system all subscribe to it.
 - **Browser-source overlays**: All OBS browser-source overlays (currently the Top 10 leaderboard, the user profile, the Glosso-thon timer and the Glosso-thon goals) share one WebSocket server, `overlay_hub.js` (unlike `obsController.js`, which drives OBS via the OBS WebSocket). Each source connects to the same port and selects an isolated named channel with `?overlay=<name>`, so sources stay independent and a new overlay only needs a `registerOverlay()` call. Overlays that animate are spam-safe via a per-channel busy/ACK lock: triggers are dropped until the browser source ACKs back with `{"type":"done"}` after finishing its animation. The timer and goals instead push state (no ACK lock) so they can render continuously. Meanwhile the media playback source is toggled on the currently active scene only (via `obsController.js` with the scene name passed to `SetSceneItemEnabled`), so it never forces the source visible on other scenes.
 - **Self-registering handlers**: EventSub handler modules (e.g. `videoRedeemHandler.js`) register at require-time. Redemption reward modules call `registerReward()` on the dispatcher in `twitchRedemption.js`; other subscription types are registered in `handlers.js`. Importing the file is enough to register, no explicit wiring needed.

@@ -10,7 +10,7 @@
 const axios = require('axios');
 const {registerSubscription} = require('./core');
 const {Logger} = require('../../../services');
-const {eventShoutout} = require('../../functions/shoutout')
+const {eventShoutout, nativeShoutout} = require('../../functions/shoutout')
 const {getIsOnline} = require('../stream-state');
 const {handleRedeemAdd, handleRedeemUpdate} = require('../twitchRedemption');
 const {addGiftSubs, isActive, getTimerState} = require('../../overlays/timer_overlay');
@@ -56,6 +56,22 @@ registerSubscription(
     async (event, client, config) => {
         await eventShoutout(event, client, config)
     }
+);
+
+//---------------------channel.shoutout.create---------------------
+// Fires for native /shoutout commands and for the bot's own API sends. The
+// handler skips bot-originated events and posts the custom message only for
+// moderator or broadcaster /shoutout commands. BOT_ACCESS_TOKEN is used so the
+// token user matches the moderator_user_id condition.
+registerSubscription(
+    'channel.shoutout.create',
+    '1',
+    (config) => ({
+        broadcaster_user_id: config.BROADCASTER_ID,
+        moderator_user_id: config.BOT_ID
+    }),
+    (event, client, config) => nativeShoutout(event, client, config),
+    {tokenKey: 'BOT_ACCESS_TOKEN'}
 );
 
 //---------------------channel.ad_break.begin---------------------

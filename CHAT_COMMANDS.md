@@ -101,7 +101,7 @@ Moderators and the broadcaster can use everything in the viewer sections plus th
 
 | Command | Description |
 |---|---|
-| `!so @user1 [@user2 ...]` | Shoutout one or more users. Also sends the official Twitch `/shoutout` |
+| `!so @user1 [@user2 ...]` | Shoutout one or more users. A single user also sends the official Twitch `/shoutout`. Native mod or broadcaster `/shoutout` commands also trigger the bot's custom message. |
 | `!thon` | Toggle the Glosso-thon system |
 | `!timer` | Toggle the timer run state while Glosso-thon is active |
 | `!timer pause` / `!timer resume` | Pause or resume the timer |

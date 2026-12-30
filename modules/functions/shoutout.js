@@ -126,6 +126,28 @@ const fillTemplate = (template, data) => {
     return base + getAgeWarning(data.login || data.user);
 };
 
+async function postSingleShoutoutMessage(client, config, data) {
+    const line = soPool[Math.floor(Math.random() * soPool.length)];
+    try {
+        await client.say(`#${config.CHANNEL_NAME}`, fillTemplate(line, data));
+        return true;
+    } catch (err) {
+        Logger.error(`Shoutout: message failed: ${err}`);
+        return false;
+    }
+}
+
+// Recent native shoutout notifications, keyed by target and event start time.
+// Twitch may redeliver EventSub notifications, so repeats within the TTL are dropped.
+const nativeShoutoutSeen = new Map(); // key -> expiry timestamp (ms)
+const NATIVE_SHOUTOUT_TTL_MS = 10 * 60 * 1000; // 10 minutes
+
+function pruneNativeShoutoutSeen(now) {
+    for (const [key, expiresAt] of nativeShoutoutSeen) {
+        if (expiresAt <= now) nativeShoutoutSeen.delete(key);
+    }
+}
+
 async function eventShoutout(event, client, config) {
     const raider = event.from_broadcaster_user_name;
     const raiderLogin = (event.from_broadcaster_user_login || raider).toLowerCase();
@@ -152,9 +174,7 @@ async function shoutout(client, config, users) {
     }
 
     if (results.length === 1) {
-        const line = soPool[Math.floor(Math.random() * soPool.length)];
-        await client.say(`#${config.CHANNEL_NAME}`, fillTemplate(line, results[0]))
-            .catch(err => Logger.error(`Shoutout: message failed: ${err}`));
+        await postSingleShoutoutMessage(client, config, results[0]);
 
         // official Twitch shoutout for single-user case
         await sendTwitchShoutout(results[0].id, results[0].user, config);
@@ -183,10 +203,40 @@ async function chatShoutout(client, config, username) {
         return;
     }
 
-    const data = results[0];
-    const line = soPool[Math.floor(Math.random() * soPool.length)];
-    await client.say(`#${config.CHANNEL_NAME}`, fillTemplate(line, data))
-        .catch(err => Logger.error(`Shoutout: message failed: ${err}`));
+    await postSingleShoutoutMessage(client, config, results[0]);
 }
 
-module.exports = {eventShoutout, shoutout, chatShoutout};
+// Handle native /shoutout commands from moderators or the broadcaster.
+// Bot-originated API sends already post their own message, so they are skipped.
+async function nativeShoutout(event, client, config) {
+    if (event.moderator_user_id === config.BOT_ID) {
+        Logger.log(`Shoutout: skipping bot-originated shoutout event for ${event.to_broadcaster_user_name}`);
+        return;
+    }
+
+    const now = Date.now();
+    pruneNativeShoutoutSeen(now);
+    const key = `${event.to_broadcaster_user_id}:${event.started_at}`;
+    if (nativeShoutoutSeen.has(key)) {
+        Logger.log(`Shoutout: duplicate native shoutout event ignored for ${event.to_broadcaster_user_name}`);
+        return;
+    }
+    nativeShoutoutSeen.set(key, now + NATIVE_SHOUTOUT_TTL_MS);
+
+    try {
+        const results = await getUsersAndGames([event.to_broadcaster_user_login], config);
+        if (results.length === 0) {
+            nativeShoutoutSeen.delete(key);
+            Logger.warn(`Shoutout: could not resolve ${event.to_broadcaster_user_login} for native /shoutout`);
+            return;
+        }
+
+        const sent = await postSingleShoutoutMessage(client, config, results[0]);
+        if (!sent) nativeShoutoutSeen.delete(key);
+    } catch (err) {
+        nativeShoutoutSeen.delete(key);
+        Logger.error(`Shoutout: native /shoutout handler error: ${err}`);
+    }
+}
+
+module.exports = {eventShoutout, nativeShoutout, shoutout, chatShoutout};
